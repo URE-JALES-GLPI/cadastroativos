@@ -3,6 +3,12 @@
 // Não precisa login HTTP, roda direto no servidor como root
 // Uso: cd /var/www/html/glpi && php plugins/cadastroativos/front/diag_cli.php
 
+// Só pela linha de comando: pela web não há login, então responde 404
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 // Tenta achar includes de ambos os caminhos
 $inc = __DIR__ . '/../../../inc/includes.php';
 if (!file_exists($inc)) $inc = __DIR__ . '/../../inc/includes.php';

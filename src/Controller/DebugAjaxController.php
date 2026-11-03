@@ -20,6 +20,7 @@ final class DebugAjaxController extends AbstractController
     public function __invoke(Request $request): Response
     {
         Session::checkLoginUser();
+        Session::checkRight('profile', UPDATE);
         global $DB;
 
         $pid = (int) ($_SESSION['glpiactiveprofile']['id'] ?? 0);

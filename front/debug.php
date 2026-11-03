@@ -1,10 +1,11 @@
 <?php
 // Acesso direto: /glpi/plugins/cadastroativos/front/debug.php
-// Não exige permissão do plugin, só login. Mostra diagnóstico e permite corrigir.
+// Exige o direito de administrar perfis (profile UPDATE). Mostra diagnóstico e permite corrigir.
 
 include('../../../inc/includes.php');
 
 Session::checkLoginUser();
+Session::checkRight('profile', UPDATE);
 global $DB, $CFG_GLPI;
 
 $pid = (int) ($_SESSION['glpiactiveprofile']['id'] ?? 0);

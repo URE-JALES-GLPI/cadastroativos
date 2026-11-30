@@ -141,6 +141,7 @@ final class ImportarXlsxController extends AbstractController
             $vistosFirst = [];
             $errosFirst  = [];
             $puladosFirst = 0;
+            $descricoes = 0;
 
             /** @var array<string, array> $validBlanksPerType */
             $validBlanksPerType = [];
@@ -171,6 +172,14 @@ final class ImportarXlsxController extends AbstractController
                 if (!$built['ok']) {
                     $msg = implode(' ', $built['errors']);
                     $isDup = str_contains($msg, 'ja cadastrado');
+                    if ($isDup && $doUpdate && count($built['errors']) === 1) {
+                        $dupType = (string) XlsxService::typeSystemName($tipoCheck);
+                        $dupNumber = trim((string) ($data['numero_inventario'] ?? '')) ?: trim((string) ($data['serial'] ?? ''));
+                        $dupId = AssetManager::findAssetIdByInventory($dupType, $dupNumber, $entityId);
+                        if (AssetManager::fillNote($dupType, $dupId, XlsxService::noteOf($data), !$isPreview)) {
+                            $descricoes++;
+                        }
+                    }
                     if ($isDup && $onDuplicate === 'skip') {
                         $puladosFirst++;
                         continue;
@@ -289,6 +298,7 @@ final class ImportarXlsxController extends AbstractController
                     'total'      => count($parsed['rows']),
                     'importados' => $importadosPreview,
                     'deletados'  => $totalToDelete,
+                    'descricoes' => $descricoes,
                     'pulados'    => $puladosFirst,
                     'erros'      => $errosFirst,
                     'errors'     => array_map(fn($e) => 'Linha ' . $e['linha'] . ': ' . $e['motivo'], $errosFirst),
@@ -430,6 +440,7 @@ final class ImportarXlsxController extends AbstractController
                     'total'      => count($parsed['rows']),
                     'importados' => $importados,
                     'deletados'  => $deletadosCount,
+                'descricoes' => $descricoes,
                     'pulados'    => $pulados,
                     'erros'      => $erros,
                     'errors'     => $flat,
@@ -477,6 +488,7 @@ final class ImportarXlsxController extends AbstractController
                 'total'      => count($parsed['rows']),
                 'importados' => $importados,
                 'deletados'  => $deletadosCount,
+                'descricoes' => $descricoes,
                 'pulados'    => $pulados,
                 'erros'      => $erros,
                 'allow_empty' => true,
@@ -486,10 +498,10 @@ final class ImportarXlsxController extends AbstractController
                 'import_id'  => $importId,
             ]);
         } catch (\Throwable $e) {
-            // GLPI 12: isInTransaction (inTransaction nas versoes anteriores).
-            $check = method_exists($DB, 'isInTransaction') ? 'isInTransaction' : 'inTransaction';
-            if (method_exists($DB, $check) && $DB->$check()) {
+            // Sem transacao aberta o rollBack lanca excecao; nao ha o que desfazer.
+            try {
                 $DB->rollBack();
+            } catch (\Throwable $ignored) {
             }
             return new JsonResponse(['success' => false, 'errors' => ['Erro ao processar o arquivo: ' . $e->getMessage()]]);
         }

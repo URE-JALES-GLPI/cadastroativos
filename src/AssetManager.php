@@ -288,6 +288,24 @@ class AssetManager
         return $row ? (int) $row['id'] : 0;
     }
 
+    /**
+     * Preenche a observacao de um ativo ja cadastrado, so se estiver vazia. Com $write = false apenas
+     * informa se preencheria.
+     */
+    public static function fillNote(string $systemName, int $id, string $note, bool $write): bool
+    {
+        $class = self::isLegacyType($systemName) ? null : self::getAssetClass($systemName);
+        if ($id <= 0 || $note === '' || $class === null || !class_exists($class)) {
+            return false;
+        }
+        $asset = new $class();
+        if (!$asset->getFromDB($id) || !array_key_exists('custom_observacao', $asset->fields)
+            || trim((string) $asset->fields['custom_observacao']) !== '') {
+            return false;
+        }
+        return !$write || (bool) $asset->update(['id' => $id, 'custom_observacao' => $note, '_no_message' => true]);
+    }
+
     public static function updateAsset(string $systemName, int $id, array $input): void
     {
         if (self::isLegacyType($systemName)) {

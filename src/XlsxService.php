@@ -594,6 +594,14 @@ class XlsxService
         return $res ? (int) $DB->insertId() : 0;
     }
 
+    /** DESCRICAO e OBSERVACOES da linha, juntas (o ativo tem um campo so). */
+    public static function noteOf(array $data): string
+    {
+        return implode(' - ', array_unique(array_filter([
+            trim((string) ($data['descricao'] ?? '')), trim((string) ($data['observacoes'] ?? '')),
+        ], static fn (string $text): bool => $text !== '')));
+    }
+
     public static function ensureAssetModel(string $systemName, string $modelName): int
     {
         $modelName = trim($modelName);
@@ -877,9 +885,7 @@ class XlsxService
                 'imei'               => $data['imei'] ?? '',
                 'avaliacao_tecnica'  => $data['avaliacao_tecnica'] ?? '',
                 // A planilha da SEDUC tem DESCRICAO e OBSERVACOES; o ativo tem um campo so.
-                'observacao'         => implode(' - ', array_unique(array_filter([
-                    trim((string) ($data['descricao'] ?? '')), trim((string) ($data['observacoes'] ?? '')),
-                ], static fn (string $text): bool => $text !== ''))),
+                'observacao'         => self::noteOf($data),
                 'categoria_equipamento' => $data['categoria_equipamento'] ?? '',
             ];
             foreach ($custom as $key => $value) {

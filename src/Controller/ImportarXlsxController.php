@@ -134,9 +134,8 @@ final class ImportarXlsxController extends AbstractController
             }
             }
 
-            if (!$isPreview) {
-                $DB->beginTransaction();
-            }
+            // A validacao cria modelos, tipos e fabricantes que faltam: na previa tudo e desfeito no fim.
+            $DB->beginTransaction();
 
             // === FASE 1: varredura e validacao sem gravar, separando brancos vs nao-brancos ===
             $vistosFirst = [];
@@ -147,6 +146,8 @@ final class ImportarXlsxController extends AbstractController
             $validBlanksPerType = [];
             /** @var array<int, array> $validNonBlanks */
             $validNonBlanks = [];
+            /** @var array<string, array> $noSerialPerType linhas S/N, que nao contam como repetidas */
+            $noSerialPerType = [];
 
             foreach ($parsed['rows'] as $idx => $row) {
                 $line = $idx + 2;
@@ -162,7 +163,7 @@ final class ImportarXlsxController extends AbstractController
                 $rawNum = trim((string) ($data['numero_inventario'] ?? $data['serial'] ?? ''));
                 $rawTipoNorm = XlsxService::typeSystemName($tipoCheck) ?? $tipoCheck;
                 $dupKeyRaw = $rawTipoNorm . '|' . $rawNum . '|' . $entityId;
-                if ($rawNum !== '' && isset($vistosFirst[$dupKeyRaw])) {
+                if ($rawNum !== '' && !AssetManager::isNoSerial($rawNum) && isset($vistosFirst[$dupKeyRaw])) {
                     continue;
                 }
 
@@ -175,6 +176,11 @@ final class ImportarXlsxController extends AbstractController
                         continue;
                     }
                     $errosFirst[] = ['linha' => $line, 'motivo' => $msg];
+                    continue;
+                }
+
+                if (AssetManager::isNoSerial((string) ($built['input']['otherserial'] ?? ''))) {
+                    $noSerialPerType[$built['tipo_ativo']][] = ['linha' => $line, 'built' => $built, 'data' => $data];
                     continue;
                 }
 
@@ -251,10 +257,18 @@ final class ImportarXlsxController extends AbstractController
                 $puladosFirst += $blanksSkippedDiff;
             }
 
+            // S/N: importa so o que falta. Diferente dos em branco, nunca apaga o que ja esta no GLPI.
+            foreach ($noSerialPerType as $tipo => $list) {
+                $missing = AssetManager::missingNoSerial($list, AssetManager::getNoSerialAssets($tipo, $entityId));
+                $puladosFirst += count($list) - count($missing);
+                $blanksToImport = array_merge($blanksToImport, $missing);
+            }
+
             $candidateCount = count($validNonBlanks) + count($blanksToImport);
 
             // === PREVIEW: apenas retorna contagem + o que seria apagado ===
             if ($isPreview) {
+                $DB->rollBack();
                 $importadosPreview = $candidateCount;
 
                 $blanksInfo = [];
@@ -472,7 +486,9 @@ final class ImportarXlsxController extends AbstractController
                 'import_id'  => $importId,
             ]);
         } catch (\Throwable $e) {
-            if (method_exists($DB, 'inTransaction') && $DB->inTransaction()) {
+            // GLPI 12: isInTransaction (inTransaction nas versoes anteriores).
+            $check = method_exists($DB, 'isInTransaction') ? 'isInTransaction' : 'inTransaction';
+            if (method_exists($DB, $check) && $DB->$check()) {
                 $DB->rollBack();
             }
             return new JsonResponse(['success' => false, 'errors' => ['Erro ao processar o arquivo: ' . $e->getMessage()]]);

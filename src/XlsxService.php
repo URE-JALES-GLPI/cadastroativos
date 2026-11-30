@@ -296,6 +296,7 @@ class XlsxService
                 'obs'               => 'observacoes',
                 'observacao'        => 'observacoes',
                 'observacoes'       => 'observacoes',
+                'descricao'         => 'descricao',
                 'tipo de armazenamento' => 'tipo_storage',
                 'tipo do ativo'     => 'tipo_ativo',
                 'categoria do equipamento' => 'tipo_ativo',
@@ -435,6 +436,7 @@ class XlsxService
             $validKeys['serial'] = true;
             $validKeys['categoria_equipamento'] = true;
             $validKeys['ciee'] = true;
+            $validKeys['descricao'] = true;
             foreach ($row as $k => $v) {
                 if (is_string($k) && isset($validKeys[$k])) {
                     $out[$k] = $v;
@@ -874,7 +876,10 @@ class XlsxService
                 'tipo_storage'       => $data['tipo_storage'] ?? '',
                 'imei'               => $data['imei'] ?? '',
                 'avaliacao_tecnica'  => $data['avaliacao_tecnica'] ?? '',
-                'observacao'         => $data['observacoes'] ?? '',
+                // A planilha da SEDUC tem DESCRICAO e OBSERVACOES; o ativo tem um campo so.
+                'observacao'         => implode(' - ', array_unique(array_filter([
+                    trim((string) ($data['descricao'] ?? '')), trim((string) ($data['observacoes'] ?? '')),
+                ], static fn (string $text): bool => $text !== ''))),
                 'categoria_equipamento' => $data['categoria_equipamento'] ?? '',
             ];
             foreach ($custom as $key => $value) {

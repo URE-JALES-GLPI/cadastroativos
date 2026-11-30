@@ -97,6 +97,11 @@ class AssetManager
     ): bool {
         global $DB;
 
+        // "S/N" nao identifica maquina nenhuma: varias podem ter.
+        if (self::isNoSerial($inventoryNumber)) {
+            return false;
+        }
+
         if (self::isLegacyType($systemName)) {
             $where = [
                 'otherserial' => $inventoryNumber,
@@ -167,6 +172,79 @@ class AssetManager
     public static function getCurrentEntityId(): int
     {
         return (int) Session::getActiveEntity();
+    }
+
+    /** O valor so diz que a maquina nao tem numero de serie (S/N, SN, sem numero...)? */
+    public static function isNoSerial(string $value): bool
+    {
+        $plain = strtr(mb_strtolower(trim($value)), ['ú' => 'u', 'é' => 'e']);
+        $plain = (string) preg_replace('/[^a-z0-9]+/', '', $plain);
+        return in_array($plain, ['sn', 'semnumero', 'semserie', 'semnumerodeserie'], true);
+    }
+
+    /**
+     * Ativos sem numero de serie (S/N) ja cadastrados no tipo e entidade.
+     * @return array<int, array{id:int, manufacturers_id:int, models_id:int}>
+     */
+    public static function getNoSerialAssets(string $systemName, int $entityId): array
+    {
+        global $DB;
+
+        $legacy = self::isLegacyType($systemName);
+        $definition = $legacy ? null : self::getDefinition($systemName);
+        if (!$legacy && $definition === null) {
+            return [];
+        }
+        $modelField = $legacy ? 'phonemodels_id' : 'assets_assetmodels_id';
+        $where = ['entities_id' => $entityId, 'is_deleted' => 0, 'is_template' => 0];
+        if (!$legacy) {
+            $where['assets_assetdefinitions_id'] = (int) $definition->getID();
+        }
+        $out = [];
+        foreach ($DB->request([
+            'SELECT' => ['id', 'otherserial', 'manufacturers_id', $modelField],
+            'FROM'   => $legacy ? 'glpi_phones' : 'glpi_assets_assets',
+            'WHERE'  => $where,
+            'ORDER'  => ['id ASC'],
+        ]) as $row) {
+            if (self::isNoSerial((string) ($row['otherserial'] ?? ''))) {
+                $out[] = [
+                    'id'               => (int) $row['id'],
+                    'manufacturers_id' => (int) $row['manufacturers_id'],
+                    'models_id'        => (int) $row[$modelField],
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Das linhas S/N da planilha, quais ainda faltam no GLPI. Cada ativo ja cadastrado abate uma linha:
+     * primeiro a de mesmo fabricante e modelo; se nenhuma bater, a primeira da planilha.
+     *
+     * @param array<int, array> $entries linhas com ['built' => ['input' => ...]]
+     */
+    public static function missingNoSerial(array $entries, array $existing): array
+    {
+        $model = static fn (array $entry): int => (int) ($entry['built']['input']['assets_assetmodels_id']
+            ?? $entry['built']['input']['phonemodels_id'] ?? 0);
+        $brand = static fn (array $entry): int => (int) ($entry['built']['input']['manufacturers_id'] ?? 0);
+        $unmatched = 0;
+        foreach ($existing as $asset) {
+            $found = null;
+            foreach ($entries as $index => $entry) {
+                if ($model($entry) === $asset['models_id'] && $brand($entry) === $asset['manufacturers_id']) {
+                    $found = $index;
+                    break;
+                }
+            }
+            if ($found === null) {
+                $unmatched++;
+                continue;
+            }
+            unset($entries[$found]);
+        }
+        return array_slice(array_values($entries), $unmatched);
     }
 
     public static function findAssetIdByInventory(string $systemName, string $inventoryNumber, int $entityId): int

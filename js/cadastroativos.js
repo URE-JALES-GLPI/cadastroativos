@@ -619,6 +619,17 @@ function initImportXlsx() {
                 + '<div style="font-size:.72rem;margin-top:6px;">Só o status é atualizado nos ativos que já existem. A mudança fica no histórico de cada ativo.</div>';
             result.appendChild(box);
         }
+        // Botões da prévia: nada foi gravado até clicar em Gravar.
+        function appendPreviewActions(file, label) {
+            if (!result || !file) return;
+            var actions = document.createElement('div');
+            actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px;';
+            actions.innerHTML = '<button type="button" data-ca-preview-cancel style="padding:9px 16px;border-radius:8px;background:#f1f5f9;color:#475569;border:none;font-weight:700;cursor:pointer;">Cancelar</button>'
+                + '<button type="button" data-ca-preview-save style="padding:9px 16px;border-radius:8px;background:linear-gradient(135deg,#f59e0b,#fbbf24);color:#fff;border:none;font-weight:700;cursor:pointer;"><i class="fas fa-upload"></i> ' + escHtml(label) + '</button>';
+            actions.querySelector('[data-ca-preview-cancel]').addEventListener('click', function () { result.innerHTML = ''; });
+            actions.querySelector('[data-ca-preview-save]').addEventListener('click', function () { doImport(false, file); });
+            result.appendChild(actions);
+        }
         function escHtml(value) {
             return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
                 return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
@@ -647,7 +658,10 @@ function initImportXlsx() {
                         delInfo.innerHTML='🗑️ ' + resp.deletados + ' ativo(s) em branco apagado(s) para sincronizar.';
                         result.appendChild(delInfo);
                     }
-                    appendStatusChanges(resp.status_changes, false);
+                    appendStatusChanges(resp.status_changes, !!resp.preview);
+                    if (resp.preview) {
+                        appendPreviewActions(fileOverride || (fileInput.files && fileInput.files[0]), 'Gravar mesmo assim (as linhas com erro ficam de fora)');
+                    }
                     return;
                 }
                 if (resp.preview) {
@@ -657,8 +671,9 @@ function initImportXlsx() {
                         var extra = document.createElement('div');
                         extra.className = 'ca-msg ' + (resp.erros && resp.erros.length ? 'error' : 'success');
                         extra.style.marginTop = '8px';
-                        extra.innerHTML = '<strong>' + msg + '</strong> — clique em Importar para gravar.';
+                        extra.innerHTML = '<strong>' + msg + '</strong> — nada foi gravado ainda. Confira abaixo e clique em <strong>Gravar importação</strong>.';
                         result.appendChild(extra);
+                        var previewFile = fileOverride || (fileInput.files && fileInput.files[0]);
                         if (resp.blanks_info) {
                             var h = renderBlanksInfo(resp.blanks_info);
                             if (h) { var tmp=document.createElement('div'); tmp.innerHTML=h; result.appendChild(tmp.firstChild); }
@@ -668,6 +683,7 @@ function initImportXlsx() {
                         }
                     }
                     appendStatusChanges(resp.status_changes, true);
+                    appendPreviewActions(previewFile, 'Gravar importação');
                     return;
                 }
                 mostrarImportResult(resp.erros || [], resp.importados, resp.total, resp.pulados, resp.deletados);
@@ -796,7 +812,8 @@ function initImportXlsx() {
 
     if (btn) {
         btn.addEventListener('click', function () {
-            abrirModalConfirmImport(function(file) { doImport(false, file); });
+            // Primeiro a prévia (nada é gravado); o botão Gravar da prévia faz a importação de verdade.
+            abrirModalConfirmImport(function(file) { doImport(true, file); });
         });
     }
 

@@ -306,6 +306,34 @@ class AssetManager
         return !$write || (bool) $asset->update(['id' => $id, 'custom_observacao' => $note, '_no_message' => true]);
     }
 
+    /** Status atual do ativo e seu nome; null se o ativo não for encontrado. */
+    public static function getStatus(string $systemName, int $id): ?array
+    {
+        $class = self::isLegacyType($systemName) ? \Phone::class : self::getAssetClass($systemName);
+        if ($id <= 0 || $class === null || !class_exists($class)) {
+            return null;
+        }
+        $asset = new $class();
+        if (!$asset->getFromDB($id) || !array_key_exists('states_id', $asset->fields)) {
+            return null;
+        }
+        $statesId = (int) $asset->fields['states_id'];
+
+        return ['id' => $statesId, 'name' => $statesId > 0 ? (string) \Dropdown::getDropdownName('glpi_states', $statesId) : '(sem status)'];
+    }
+
+    /** Troca só o status do ativo (o GLPI registra a mudança no histórico do ativo). */
+    public static function setStatus(string $systemName, int $id, int $statesId): bool
+    {
+        $class = self::isLegacyType($systemName) ? \Phone::class : self::getAssetClass($systemName);
+        if ($id <= 0 || $statesId <= 0 || $class === null || !class_exists($class)) {
+            return false;
+        }
+        $asset = new $class();
+
+        return (bool) $asset->update(['id' => $id, 'states_id' => $statesId, '_no_message' => true]);
+    }
+
     public static function updateAsset(string $systemName, int $id, array $input): void
     {
         if (self::isLegacyType($systemName)) {

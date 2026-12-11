@@ -149,6 +149,9 @@ final class ImportarXlsxController extends AbstractController
             $validNonBlanks = [];
             /** @var array<string, array> $noSerialPerType linhas S/N, que nao contam como repetidas */
             $noSerialPerType = [];
+            /** Ativos que ja existem e cujo status na planilha e diferente do GLPI (so o status e atualizado). */
+            $statusChanges = [];
+            $statusSeen = [];
 
             foreach ($parsed['rows'] as $idx => $row) {
                 $line = $idx + 2;
@@ -178,6 +181,22 @@ final class ImportarXlsxController extends AbstractController
                         $dupId = AssetManager::findAssetIdByInventory($dupType, $dupNumber, $entityId);
                         if (AssetManager::fillNote($dupType, $dupId, XlsxService::noteOf($data), !$isPreview)) {
                             $descricoes++;
+                        }
+                        // S/N nao identifica um ativo: nao mexe no status desses.
+                        $newStatusId = AssetManager::isNoSerial($dupNumber) ? 0 : XlsxService::sheetStatusId($data);
+                        $current = $newStatusId > 0 && !isset($statusSeen[$dupType . '|' . $dupId])
+                            ? AssetManager::getStatus($dupType, $dupId) : null;
+                        $statusSeen[$dupType . '|' . $dupId] = true;
+                        if ($current !== null && $current['id'] !== $newStatusId) {
+                            $statusChanges[] = [
+                                'linha'     => $line,
+                                'tipo'      => $dupType,
+                                'numero'    => $dupNumber,
+                                'id'        => $dupId,
+                                'de'        => $current['name'],
+                                'para'      => (string) \Dropdown::getDropdownName('glpi_states', $newStatusId),
+                                'states_id' => $newStatusId,
+                            ];
                         }
                     }
                     if ($isDup && $onDuplicate === 'skip') {
@@ -299,6 +318,7 @@ final class ImportarXlsxController extends AbstractController
                     'importados' => $importadosPreview,
                     'deletados'  => $totalToDelete,
                     'descricoes' => $descricoes,
+                    'status_changes' => $statusChanges,
                     'pulados'    => $puladosFirst,
                     'erros'      => $errosFirst,
                     'errors'     => array_map(fn($e) => 'Linha ' . $e['linha'] . ': ' . $e['motivo'], $errosFirst),
@@ -382,6 +402,16 @@ final class ImportarXlsxController extends AbstractController
                 }
             }
 
+            // 3d: atualiza o status dos ativos que ja existiam
+            $statusApplied = [];
+            foreach ($statusChanges as $change) {
+                if (AssetManager::setStatus($change['tipo'], $change['id'], $change['states_id'])) {
+                    $statusApplied[] = $change;
+                } else {
+                    $erros[] = ['linha' => $change['linha'], 'motivo' => 'Nao foi possivel atualizar o status de ' . $change['numero'] . '.'];
+                }
+            }
+
             // Atomico: se houver erro e modo abort, rollback tudo
             if (!empty($erros) && $onDuplicate === 'abort') {
                 $DB->rollBack();
@@ -441,6 +471,7 @@ final class ImportarXlsxController extends AbstractController
                     'importados' => $importados,
                     'deletados'  => $deletadosCount,
                 'descricoes' => $descricoes,
+                    'status_changes' => $statusApplied,
                     'pulados'    => $pulados,
                     'erros'      => $erros,
                     'errors'     => $flat,
@@ -489,6 +520,7 @@ final class ImportarXlsxController extends AbstractController
                 'importados' => $importados,
                 'deletados'  => $deletadosCount,
                 'descricoes' => $descricoes,
+                'status_changes' => $statusApplied,
                 'pulados'    => $pulados,
                 'erros'      => $erros,
                 'allow_empty' => true,

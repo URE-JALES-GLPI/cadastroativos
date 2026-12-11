@@ -658,6 +658,23 @@ class XlsxService
      *
      * @return array{ok: bool, errors?: array, input?: array, nome?: string, tipo_ativo?: string}
      */
+    /**
+     * Status da planilha para atualizar um ativo que já existe. Vazio ou desconhecido = 0 (não mexe).
+     * Mesma regra do cadastro: "Chamado aberto" na planilha = "Garantia" no GLPI.
+     */
+    public static function sheetStatusId(array $data): int
+    {
+        $status = trim((string) ($data['status'] ?? ''));
+        if ($status === '') {
+            return 0;
+        }
+        if (self::normalize($status) === 'chamadoaberto') {
+            $status = 'Garantia';
+        }
+
+        return self::findIdByTable('glpi_states', $status);
+    }
+
     public static function buildRow(array $data, array $availableTypes): array
     {
         $errors = [];

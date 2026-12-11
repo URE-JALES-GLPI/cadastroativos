@@ -601,6 +601,29 @@ function initImportXlsx() {
             }).join('');
             return '<div class="ca-msg" style="background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;display:block;"><strong>Detalhe sincronização em branco por categoria:</strong><table style="width:100%;margin-top:8px;border-collapse:collapse;font-size:.78rem;"><thead><tr style="background:#dcfce7;"><th style="padding:4px 8px;border:1px solid #e2e8f0;text-align:left;">Categoria</th><th style="padding:4px 8px;border:1px solid #e2e8f0;">Na planilha</th><th style="padding:4px 8px;border:1px solid #e2e8f0;">Já no GLPI</th><th style="padding:4px 8px;border:1px solid #e2e8f0;">Vai cadastrar</th><th style="padding:4px 8px;border:1px solid #e2e8f0;">Vai apagar</th><th style="padding:4px 8px;border:1px solid #e2e8f0;">Ignorados</th></tr></thead><tbody>' + rows + '</tbody></table><div style="font-size:.72rem;color:#15803d;margin-top:6px;">Sincronização automática: vai cadastrar = max(0, planilha - GLPI) e vai apagar = max(0, GLPI - planilha). Ex: GLPI 10 + planilha 14 = +4; GLPI 14 + planilha 10 = apaga 4.</div></div>';
         }
+        // Ativos que ja existiam e tiveram o status trocado (ou vao ter, na previa).
+        function appendStatusChanges(changes, isPreview) {
+            if (!result || !changes || !changes.length) return;
+            var cell = 'padding:4px 8px;border:1px solid #e2e8f0;';
+            var rows = changes.map(function (c) {
+                return '<tr><td style="' + cell + '">' + escHtml(c.tipo) + '</td><td style="' + cell + '">' + escHtml(c.numero) + '</td><td style="' + cell + '">'
+                    + escHtml(c.de) + '</td><td style="' + cell + 'font-weight:700;color:#1d4ed8;">' + escHtml(c.para) + '</td></tr>';
+            }).join('');
+            var box = document.createElement('div');
+            box.className = 'ca-msg';
+            box.style.cssText = 'background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;display:block;margin-top:8px;';
+            box.innerHTML = '<strong>' + (isPreview ? 'Status que vão mudar no GLPI: ' : 'Status atualizados no GLPI: ') + changes.length + '</strong>'
+                + '<table style="width:100%;margin-top:8px;border-collapse:collapse;font-size:.78rem;"><thead><tr style="background:#dbeafe;">'
+                + '<th style="' + cell + 'text-align:left;">Tipo</th><th style="' + cell + 'text-align:left;">Nº de inventário</th>'
+                + '<th style="' + cell + 'text-align:left;">Antes</th><th style="' + cell + 'text-align:left;">Depois</th></tr></thead><tbody>' + rows + '</tbody></table>'
+                + '<div style="font-size:.72rem;margin-top:6px;">Só o status é atualizado nos ativos que já existem. A mudança fica no histórico de cada ativo.</div>';
+            result.appendChild(box);
+        }
+        function escHtml(value) {
+            return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+            });
+        }
         xhr.onload = function () {
             btn.disabled = false;
             if (previewBtn) previewBtn.disabled = false;
@@ -624,6 +647,7 @@ function initImportXlsx() {
                         delInfo.innerHTML='🗑️ ' + resp.deletados + ' ativo(s) em branco apagado(s) para sincronizar.';
                         result.appendChild(delInfo);
                     }
+                    appendStatusChanges(resp.status_changes, false);
                     return;
                 }
                 if (resp.preview) {
@@ -643,6 +667,7 @@ function initImportXlsx() {
                             if (h2) { var tmp2=document.createElement('div'); tmp2.innerHTML=h2; result.appendChild(tmp2.firstChild); }
                         }
                     }
+                    appendStatusChanges(resp.status_changes, true);
                     return;
                 }
                 mostrarImportResult(resp.erros || [], resp.importados, resp.total, resp.pulados, resp.deletados);
@@ -657,6 +682,7 @@ function initImportXlsx() {
                     delOk.innerHTML='🗑️ ' + resp.deletados + ' ativo(s) em branco removido(s) do GLPI para bater a diferença com a planilha.';
                     result.appendChild(delOk);
                 }
+                appendStatusChanges(resp.status_changes, false);
                 refreshRevertArea();
             } catch (e) {
                 mostrarImportResult(['Resposta invalida do servidor.'], null, 0);
